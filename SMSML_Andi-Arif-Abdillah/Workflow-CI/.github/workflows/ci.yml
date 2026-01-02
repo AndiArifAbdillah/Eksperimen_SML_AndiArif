@@ -1,0 +1,17 @@
+name: CI Docker
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v3
+    - name: Login Docker
+      uses: docker/login-action@v2
+      with:
+        username: andiarif
+        password: ${{ secrets.DOCKER_PASSWORD }}
+    - name: Build & Push
+      run: |
+        cd MLProject
+        docker build -t andiarif/andi-submission:latest .
+        docker push andiarif/andi-submission:latest

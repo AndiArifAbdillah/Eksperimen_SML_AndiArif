@@ -1,0 +1,4 @@
+name: Andi_Project
+entry_points:
+  main:
+    command: python inference.py
