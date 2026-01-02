@@ -8,19 +8,67 @@ import dagshub
 import matplotlib.pyplot as plt
 import os
 
+# --- KONFIGURASI (SUDAH DIPERBAIKI) ---
+DAGSHUB_USERNAME = 'andiarifabc'  # Username DagsHub Anda yang benar
+REPO_NAME = 'Eksperimen_SML_AndiArif'
+
 # INIT DAGSHUB
-dagshub.init(repo_owner='AndiArifAbdillah', repo_name='Eksperimen_SML_AndiArif', mlflow=True)
+print(f"Menghubungkan ke DagsHub sebagai: {DAGSHUB_USERNAME}...")
+dagshub.init(repo_owner=DAGSHUB_USERNAME, repo_name=REPO_NAME, mlflow=True)
+
+def load_data_robust():
+    """Fungsi untuk load data dengan backup plan jika server Sklearn error"""
+    try:
+        print("Mencoba download dari Scikit-Learn...")
+        from sklearn.datasets import fetch_california_housing
+        data = fetch_california_housing(as_frame=True)
+        return data.data, data.target
+    except Exception as e:
+        print(f"Gagal download standar: {e}")
+        print("Mencoba download dari Backup Google...")
+        
+        url = "https://download.mlcc.google.com/mledu-datasets/california_housing_train.csv"
+        df_temp = pd.read_csv(url)
+        
+        y = df_temp['median_house_value']
+        X = df_temp.drop(columns=['median_house_value'])
+        
+        mapping = {
+            'longitude': 'Longitude',
+            'latitude': 'Latitude',
+            'housing_median_age': 'HouseAge',
+            'total_rooms': 'AveRooms',
+            'total_bedrooms': 'AveBedrms',
+            'population': 'Population',
+            'households': 'AveOccup',
+            'median_income': 'MedInc'
+        }
+        X.rename(columns=mapping, inplace=True)
+        
+        return X, y
 
 def main():
-    mlflow.set_experiment("California_Housing_Andi")
+    # Gunakan nama eksperimen yang sedikit berbeda untuk membedakan di dashboard (Opsional)
+    experiment_name = "California_Housing_Andi_Tuning"
     
-    # Load Data 
-    from sklearn.datasets import fetch_california_housing
-    data = fetch_california_housing(as_frame=True)
-    X, y = data.data, data.target
+    try:
+        print(f"Mengatur eksperimen: {experiment_name}")
+        mlflow.set_experiment(experiment_name)
+    except:
+        print("Info: Membuat eksperimen baru...")
+        try:
+            mlflow.create_experiment(experiment_name)
+            mlflow.set_experiment(experiment_name)
+        except:
+            print("Gagal set eksperimen, menggunakan Default.")
+
+    # Load Data
+    X, y = load_data_robust()
     
+    # Split Data
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
+    print("Mulai Tracking Tuning ke MLflow...")
     with mlflow.start_run():
         # ARTIFACT 1: Text Info
         with open("info_data.txt", "w") as f:
@@ -28,6 +76,7 @@ def main():
         mlflow.log_artifact("info_data.txt")
         
         # Tuning
+        print("Sedang melakukan Hyperparameter Tuning...")
         rf = RandomForestRegressor(random_state=42)
         params = {'n_estimators': [10, 20], 'max_depth': [5, 10]}
         grid = GridSearchCV(rf, params, cv=2)
@@ -37,17 +86,21 @@ def main():
         mlflow.log_params(grid.best_params_)
         
         preds = best.predict(X_test)
-        mlflow.log_metric("mse", mean_squared_error(y_test, preds))
+        mse = mean_squared_error(y_test, preds)
+        mlflow.log_metric("mse", mse)
+        print(f"MSE: {mse}")
         
         # ARTIFACT 2: Plot
+        plt.figure()
         plt.scatter(y_test, preds, alpha=0.5)
         plt.xlabel("Actual")
         plt.ylabel("Pred")
+        plt.title("Actual vs Prediction (Tuning)")
         plt.savefig("pred_plot.png")
         mlflow.log_artifact("pred_plot.png")
         
         mlflow.sklearn.log_model(best, "model")
-        print("Training Selesai. Cek DagsHub.")
+        print("\n[SUKSES] Training Tuning Selesai! Cek DagsHub.")
 
 if __name__ == "__main__":
     main()
